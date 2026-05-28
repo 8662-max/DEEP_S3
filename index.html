@@ -1,0 +1,1629 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>성찰이 있는 DEEP 프로젝트 - 학생용</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Babel Standalone: React JSX 문법 브라우저 컴파일러 -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- ES Module Import Map for Modern React & Firebase -->
+  <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "firebase/app": "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js",
+        "firebase/auth": "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js",
+        "firebase/firestore": "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js"
+      }
+    }
+  </script>
+</head>
+<body class="bg-[#F5F8FC]">
+  
+  <div id="root"></div>
+
+  <script type="text/babel" data-presets="react" data-type="module">
+    import React, { useState, useEffect } from 'react';
+    import { createRoot } from 'react-dom/client';
+    import { initializeApp } from 'firebase/app';
+    import { 
+      getAuth, 
+      signInWithCustomToken,
+      signInAnonymously, 
+      onAuthStateChanged 
+    } from 'firebase/auth';
+    import { 
+      getFirestore, 
+      doc, 
+      setDoc, 
+      collection, 
+      onSnapshot 
+    } from 'firebase/firestore';
+
+    // ==========================================
+    // 1. FIREBASE SETUP & ENVIRONMENT DETECT
+    // ==========================================
+    let db = null;
+    let auth = null;
+    let appId = 'deep-project-default';
+
+    // 깃허브 페이지 등 외부 배포 시 아래 개인 Firebase 프로젝트의 설정값을 입력해 주세요.
+    const CUSTOM_FIREBASE_CONFIG = {
+      apiKey: "YOUR_API_KEY_HERE",
+      authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
+      projectId: "YOUR_PROJECT_ID",
+      storageBucket: "YOUR_PROJECT_ID.appspot.com",
+      messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
+      appId: "YOUR_APP_ID"
+    };
+
+    let resolvedConfig = null;
+    if (typeof __firebase_config !== 'undefined' && __firebase_config) {
+      try {
+        resolvedConfig = JSON.parse(__firebase_config);
+        appId = typeof __app_id !== 'undefined' ? __app_id : 'deep-project-default';
+      } catch(e) {
+        console.error(e);
+      }
+    } else if (CUSTOM_FIREBASE_CONFIG && CUSTOM_FIREBASE_CONFIG.apiKey !== "YOUR_API_KEY_HERE") {
+      resolvedConfig = CUSTOM_FIREBASE_CONFIG;
+      appId = "deep-project-custom";
+    }
+
+    if (resolvedConfig) {
+      try {
+        const app = initializeApp(resolvedConfig);
+        auth = getAuth(app);
+        db = getFirestore(app);
+      } catch (e) {
+        console.error("Firebase Initialization Failed: ", e);
+      }
+    }
+
+    // 오늘 날짜 구하기 기본값 포맷 헬퍼 함수
+    const getTodayString = () => {
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      return `${yyyy}-${mm}-${dd}`;
+    };
+
+    // 역할 정보 맵핑 함수 (D단계)
+    const getRoleName = (key) => {
+      switch(key) {
+        case 'role1': return 'ROLE 01: 한국-베트남 전체 트렌드 분석';
+        case 'role2': return 'ROLE 02: 한국 1위 카페인 음료 분석';
+        case 'role3': return 'ROLE 03: 베트남 1위 카페인 음료 분석';
+        case 'role4': return 'ROLE 04: Core Inquiry (탐구 질문 작성)';
+        default: return '';
+      }
+    };
+
+    // 전역 인증 프로미스 캐싱 레이어: React 18의 Strict Mode 중복 네트워크 호출 차단
+    let authPromise = null;
+    const ensureAuth = async () => {
+      if (!auth) return null;
+      if (authPromise) return authPromise;
+      
+      authPromise = (async () => {
+        try {
+          if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+            return await signInWithCustomToken(auth, __initial_auth_token);
+          } else {
+            return await signInAnonymously(auth);
+          }
+        } catch (error) {
+          console.error("Auth sign-in failed", error);
+          authPromise = null;
+          throw error;
+        }
+      })();
+      
+      return authPromise;
+    };
+
+    // D단계 의미 덩어리 카드 구성 정보 정의
+    const CARD_QUIZ_DATA_D = {
+      role1: {
+        sentence: "This graph shows that the more Korean and Vietnamese students feel tired, the more caffeinated beverages they drink.",
+        chunks: [
+          { id: "c1_1", text: "This graph shows that", translation: "이 그래프는 ~을 보여준다" },
+          { id: "c1_2", text: "the more Korean and Vietnamese students feel tired", translation: "한국과 베트남 학생들이 더 피곤함을 느낄수록" },
+          { id: "c1_3", text: "the more caffeinated beverages they drink", translation: "그들은 카페인 음료를 더 많이 마신다" }
+        ],
+        feedback: [
+          "1. 'This graph shows that'(~을 보여준다)으로 문장을 먼저 시작해야 자연스럽습니다.",
+          "2. 원인을 나타내는 '더 피곤함을 느낄수록'(the more tired...)이 앞에 와야 합니다.",
+          "3. 결과를 나타내는 '더 많이 카페인 음료를 마신다'(the more caffeinated...)가 뒤따라 조립되어야 정답입니다."
+        ]
+      },
+      role2: {
+        sentence: "The graph indicates that the more tired Korean students are, the more energy drinks they consume.",
+        chunks: [
+          { id: "c2_1", text: "The graph indicates that", translation: "이 그래프는 ~을 나타낸다" },
+          { id: "c2_2", text: "the more tired Korean students are", translation: "한국 학생들이 더 피곤할수록" },
+          { id: "c2_3", text: "the more energy drinks they consume", translation: "더 많은 에너지 음료를 소비한다" }
+        ],
+        feedback: [
+          "1. 'The graph indicates that'이 주절로서 문장 맨 앞에 위치하여 그래프 특징을 선언합니다.",
+          "2. 'the more tired Korean students are'를 통해 피곤한 조건(X축 증가)을 먼저 나열합니다.",
+          "3. 'the more energy drinks they consume'을 결론(Y축 소비 증가)으로 완결 지어 주세요."
+        ]
+      },
+      role3: {
+        sentence: "We can see that the more tired Vietnamese students are, the more tea they drink.",
+        chunks: [
+          { id: "c3_1", text: "We can see that", translation: "우리는 ~을 볼 수 있다" },
+          { id: "c3_2", text: "the more tired Vietnamese students are", translation: "베트남 학생들이 더 피곤할수록" },
+          { id: "c3_3", text: "the more tea they drink", translation: "더 많은 차를 마신다" }
+        ],
+        feedback: [
+          "1. 'We can see that'을 주절로 삼아 그래프 분석 결과의 실마리를 먼저 던져야 합니다.",
+          "2. 'the more tired Vietnamese students are'가 조건절로 중간에 위치합니다.",
+          "3. 최종적으로 'the more tea they drink'가 오도록 카드를 배치해 보세요!"
+        ]
+      },
+      role4: {
+        sentence: "The more curious we are about cultural differences, the more we want to learn about tea consumption in Vietnam.",
+        chunks: [
+          { id: "c4_1", text: "The more curious we are about cultural differences,", translation: "우리가 문화적 차이에 대해 더 호기심을 가질수록," },
+          { id: "c4_2", text: "the more we want to learn about", translation: "우리는 ~에 대해 더 배우고 싶어한다" },
+          { id: "c4_3", text: "tea consumption in Vietnam.", translation: "베트남의 차 소비에 관하여." }
+        ],
+        feedback: [
+          "1. 원인을 나타내는 '문화적 차이에 대해 더 호기심을 가질수록'(The more curious we are...)이 가장 먼저 와야 합니다.",
+          "2. 결과를 나타내는 '우리는 ~에 대해 더 배우고 싶어한다'(the more we want to learn about)가 중간에 결합되어야 합니다.",
+          "3. 마지막으로 배움의 대상인 '베트남의 차 소비에 대하여'(tea consumption in Vietnam.)가 놓여야 문장이 완성됩니다."
+        ]
+      }
+    };
+
+    // E단계 - Role 1: 가설 질문 카드 정보 정의 (🟢 Student 1 개편안)
+    const CARD_QUIZ_DATA_E1 = {
+      price: {
+        sentence: "The cheaper the price is, the more tea Vietnamese students drink.",
+        chunks: [
+          { id: "e1_p1", text: "The cheaper the price is,", translation: "가격이 더 저렴할수록," },
+          { id: "e1_p2", text: "the more tea", translation: "더 많은 차를" },
+          { id: "e1_p3", text: "Vietnamese students drink.", translation: "베트남 학생들이 마신다." }
+        ],
+        feedback: [
+          "1. 'The cheaper the price is,'로 인과의 첫 독립조건을 시작해 주세요.",
+          "2. '더 많은 차'를 뜻하는 'the more tea'를 이어줍니다.",
+          "3. 베트남 학생들의 주어 동사구 'Vietnamese students drink.'로 마무리를 장식합니다."
+        ]
+      },
+      accessibility: {
+        sentence: "The more bubble tea shops there are, the more tea Vietnamese students drink.",
+        chunks: [
+          { id: "e1_a1", text: "The more bubble tea shops there are,", translation: "버블티 매장 수가 더 많을수록," },
+          { id: "e1_a2", text: "the more tea", translation: "더 많은 차를" },
+          { id: "e1_a3", text: "Vietnamese students drink.", translation: "베트남 학생들이 마신다." }
+        ],
+        feedback: [
+          "1. 조건문 'The more bubble tea shops there are,' 카드로 영작을 출발하세요.",
+          "2. 결론 대상 수식 부사인 'the more tea'를 중간 고리로 정비합니다.",
+          "3. 'Vietnamese students drink.'가 결론 끝자락에 오도록 조립하세요."
+        ]
+      },
+      production: {
+        sentence: "The more tea a country produces, the more tea Vietnamese students drink.",
+        chunks: [
+          { id: "e1_r1", text: "The more tea a country produces,", translation: "한 국가가 차를 더 많이 생산할수록," },
+          { id: "e1_r2", text: "the more tea", translation: "더 많은 차를" },
+          { id: "e1_r3", text: "Vietnamese students drink.", translation: "베트남 학생들이 마신다." }
+        ],
+        feedback: [
+          "1. 차 생산 조건문 'The more tea a country produces,'를 처음에 선택합니다.",
+          "2. 결론 결과 요인인 'the more tea'를 이어줍니다.",
+          "3. 행위자 주어구 'Vietnamese students drink.'로 완결 지어주세요."
+        ]
+      }
+    };
+
+    // E단계 - Role 2: 데이터를 통한 가설 검증 카드 정보 정의 (🟡 Student 2 개편안)
+    const CARD_QUIZ_DATA_E2 = {
+      price: {
+        sentence: "Our guess was right. According to the data, the cheaper the price is, the more tea people consume.",
+        chunks: [
+          { id: "e2_p1", text: "Our guess was right.", translation: "우리 추측이 맞았어." },
+          { id: "e2_p2", text: "According to the data, the cheaper the price is,", translation: "데이터에 따르면 가격이 더 저렴할수록," },
+          { id: "e2_p3", text: "the more tea people consume.", translation: "사람들은 차를 더 많이 소비한다." }
+        ],
+        feedback: [
+          "1. 추측 판단문 'Our guess was right.'를 맨 앞줄에 세웁니다.",
+          "2. 가격 실증 근거인 'According to the data, the cheaper the price is,'를 이어주고,",
+          "3. 마지막에 'the more tea people consume.'를 배치하세요."
+        ]
+      },
+      accessibility: {
+        sentence: "Our guess was right. According to the data, the more bubble tea shops there are, the more tea people consume.",
+        chunks: [
+          { id: "e2_a1", text: "Our guess was right.", translation: "우리 추측이 맞았어." },
+          { id: "e2_a2", text: "According to the data, the more bubble tea shops there are,", translation: "데이터에 따르면 버블티 매장 수가 더 많을수록," },
+          { id: "e2_a3", text: "the more tea people consume.", translation: "사람들은 차를 더 많이 소비한다." }
+        ],
+        feedback: [
+          "1. 서두 판정구 'Our guess was right.'로 시작합니다.",
+          "2. 지표 근거 제시인 'According to the data, the more bubble tea shops there are,'를 수반하고,",
+          "3. 사람들의 소비 결과를 뜻하는 'the more tea people consume.'로 마칩니다."
+        ]
+      },
+      production: {
+        sentence: "Our guess was right. According to the data, the more tea a country produces, the more tea people consume.",
+        chunks: [
+          { id: "e2_r1", text: "Our guess was right.", translation: "우리 추측이 맞았어." },
+          { id: "e2_r2", text: "According to the data, the more tea a country produces,", translation: "데이터에 따르면 한 국가가 차를 더 많이 생산할수록," },
+          { id: "e2_r3", text: "the more tea people consume.", translation: "사람들은 차를 더 많이 소비한다." }
+        ],
+        feedback: [
+          "1. 결과 판정 'Our guess was right.' 카드로 첫 문장을 엽니다.",
+          "2. 생산 인과 근거인 'According to the data, the more tea a country produces,'를 붙입니다.",
+          "3. 마지막에 'the more tea people consume.'를 결합하세요."
+        ]
+      }
+    };
+
+    // E단계 - Role 3: 데이터를 통한 결과 추론 카드 정의 (🟠 Student 3 개편안)
+    const CARD_QUIZ_DATA_E3 = {
+      sentence: "So, we think that tea is a huge and very important part of Vietnamese culture.",
+      chunks: [
+        { id: "e3_1", text: "So, we think that", translation: "그래서 우리는 ~라고 생각해" },
+        { id: "e3_2", text: "tea is a huge and very important part", translation: "차가 엄청나고 아주 중요한 부분이라고" },
+        { id: "e3_3", text: "of Vietnamese culture.", translation: "베트남 문화에서." }
+      ],
+      feedback: [
+        "1. 인과 결론의 시초 'So, we think that'을 먼저 정렬하세요.",
+        "2. 중요성 강조 부분인 'tea is a huge and very important part'를 중간 고리로 정돈합니다.",
+        "3. 베트남 문화의 수식 범위인 'of Vietnamese culture.'를 문장 끝에 이어주세요."
+      ]
+    };
+
+    // E단계 - Role 4: 건강 상의 영향 분석 카드 정의 (🔴 Student 4 개편안)
+    const CARD_QUIZ_DATA_E4 = {
+      sentence: "But we also found that drinking too much sweet tea can cause health problems. What do you think about this?",
+      chunks: [
+        { id: "e4_1", text: "But we also found that", translation: "하지만 우리는 ~라는 것도 발견했어" },
+        { id: "e4_2", text: "drinking too much sweet tea can cause health problems.", translation: "달달한 차를 너무 많이 마시면 건강 문제를 일으킬 수 있다는 것을." },
+        { id: "e4_3", text: "What do you think about this?", translation: "너희는 이에 대해 어떻게 생각해?" }
+      ],
+      feedback: [
+        "1. 역접 발견의 서두 'But we also found that' 카드를 처음에 선택합니다.",
+        "2. 건강 문제 위해 인과 'drinking too much sweet tea can cause health problems.'를 연결하세요.",
+        "3. 파트너에게 성찰적 질문을 던지는 'What do you think about this?'로 가설 검증 탐구를 종결 짓습니다."
+      ]
+    };
+
+    function App() {
+      const [viewState, setViewState] = useState('student-login');
+      const [user, setUser] = useState(null);
+      const [selectedDate, setSelectedDate] = useState(getTodayString());
+      const [selectedClass, setSelectedClass] = useState('1반');
+      const [selectedGroup, setSelectedGroup] = useState('1조');
+      const [studentId, setStudentId] = useState('');
+      const [studentName, setStudentName] = useState('');
+
+      // 학생 미션 활성화 상태
+      const [selectedRole, setSelectedRole] = useState(null);
+      const [selectedRoleE, setSelectedRoleE] = useState(null);
+      
+      // E단계 변수 상태
+      const [hypothesisBlank, setHypothesisBlank] = useState('');
+      const [selectedDatasetE, setSelectedDatasetE] = useState('production');
+
+      const [shuffledCards, setShuffledCards] = useState([]);
+      const [assembledCards, setAssembledCards] = useState([]);
+      
+      const [isSubmitted, setIsSubmitted] = useState({
+        role1: false, role2: false, role3: false, role4: false
+      });
+      const [isSubmittedE, setIsSubmittedE] = useState({
+        erole1: false, erole2: false, erole3: false, erole4: false
+      });
+      const [groupHypothesisText, setGroupGroupHypothesisText] = useState('');
+      const [allSubmissions, setAllSubmissions] = useState([]);
+
+      const [activeSidebarTab, setActiveSidebarTab] = useState('D');
+      const [feedbackModal, setFeedbackModal] = useState({ isOpen: false, title: '', lines: [] });
+      const [notification, setNotification] = useState(null);
+
+      const showNotification = (msg, type = 'success') => {
+        setNotification({ text: msg, type });
+        setTimeout(() => setNotification(null), 3500);
+      };
+
+      const playTTS = (text) => {
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const utterance = new SpeechSynthesisUtterance(text);
+          utterance.lang = 'en-US';
+          utterance.rate = 0.82;
+          window.speechSynthesis.speak(utterance);
+          showNotification("문장 영어 발음을 재생합니다 🔊", "success");
+        }
+      };
+
+      // Firebase 인증 동기화
+      useEffect(() => {
+        if (!auth) return;
+        const unsubscribe = onAuthStateChanged(auth, (usr) => {
+          setUser(usr);
+        });
+        ensureAuth();
+        return () => unsubscribe();
+      }, []);
+
+      // Firestore 실시간 스냅샷 구동
+      useEffect(() => {
+        if (!db || !user) return;
+        const publicCollection = collection(db, 'artifacts', appId, 'public', 'data', 'submissions');
+        
+        const unsubscribe = onSnapshot(publicCollection, (snapshot) => {
+          const submissionsList = [];
+          snapshot.forEach((doc) => {
+            submissionsList.push({ id: doc.id, ...doc.data() });
+          });
+          setAllSubmissions(submissionsList);
+        });
+
+        return () => unsubscribe();
+      }, [user]);
+
+      // 조원 협동 진척도 감지 훅
+      useEffect(() => {
+        if (allSubmissions.length === 0) {
+          setIsSubmitted({ role1: false, role2: false, role3: false, role4: false });
+          setIsSubmittedE({ erole1: false, erole2: false, erole3: false, erole4: false });
+          setGroupGroupHypothesisText('');
+          return;
+        }
+
+        const currentGroupSubmissions = allSubmissions.filter(sub => 
+          sub.date === selectedDate &&
+          sub.class === selectedClass &&
+          sub.group === selectedGroup
+        );
+
+        setIsSubmitted({
+          role1: currentGroupSubmissions.some(s => s.role === 'role1'),
+          role2: currentGroupSubmissions.some(s => s.role === 'role2'),
+          role3: currentGroupSubmissions.some(s => s.role === 'role3'),
+          role4: currentGroupSubmissions.some(s => s.role === 'role4')
+        });
+
+        setIsSubmittedE({
+          erole1: currentGroupSubmissions.some(s => s.role === 'erole1'),
+          erole2: currentGroupSubmissions.some(s => s.role === 'erole2'),
+          erole3: currentGroupSubmissions.some(s => s.role === 'erole3'),
+          erole4: currentGroupSubmissions.some(s => s.role === 'erole4')
+        });
+
+        const hypothesisDoc = currentGroupSubmissions.find(s => s.role === 'erole1');
+        if (hypothesisDoc) {
+          setGroupGroupHypothesisText(hypothesisDoc.answer);
+        }
+      }, [allSubmissions, selectedDate, selectedClass, selectedGroup]);
+
+      // 퀴즈 카드 셔플 훅 (D단계)
+      useEffect(() => {
+        if (activeSidebarTab === 'D' && selectedRole && CARD_QUIZ_DATA_D[selectedRole]) {
+          const quiz = CARD_QUIZ_DATA_D[selectedRole];
+          shuffleQuizChunks(quiz);
+        }
+      }, [selectedRole, activeSidebarTab]);
+
+      // 퀴즈 카드 셔플 훅 (E단계 Role 1 개편안 연계)
+      useEffect(() => {
+        if (activeSidebarTab === 'E1' && selectedRoleE === 'erole1' && CARD_QUIZ_DATA_E1[selectedDatasetE]) {
+          const quiz = CARD_QUIZ_DATA_E1[selectedDatasetE];
+          shuffleQuizChunks(quiz);
+        }
+      }, [selectedDatasetE, selectedRoleE, activeSidebarTab]);
+
+      // 퀴즈 카드 셔플 훅 (E단계 Role 2 개편안 연계)
+      useEffect(() => {
+        if (activeSidebarTab === 'E1' && selectedRoleE === 'erole2' && CARD_QUIZ_DATA_E2[selectedDatasetE]) {
+          const quiz = CARD_QUIZ_DATA_E2[selectedDatasetE];
+          shuffleQuizChunks(quiz);
+        }
+      }, [selectedDatasetE, selectedRoleE, activeSidebarTab]);
+
+      // 퀴즈 카드 셔플 훅 (E단계 Role 3 개편안 연계)
+      useEffect(() => {
+        if (activeSidebarTab === 'E1' && selectedRoleE === 'erole3' && CARD_QUIZ_DATA_E3) {
+          const quiz = CARD_QUIZ_DATA_E3;
+          shuffleQuizChunks(quiz);
+        }
+      }, [selectedRoleE, activeSidebarTab]);
+
+      // 퀴즈 카드 셔플 훅 (E단계 Role 4 개편안 연계)
+      useEffect(() => {
+        if (activeSidebarTab === 'E1' && selectedRoleE === 'erole4' && CARD_QUIZ_DATA_E4) {
+          const quiz = CARD_QUIZ_DATA_E4;
+          shuffleQuizChunks(quiz);
+        }
+      }, [selectedRoleE, activeSidebarTab]);
+
+      const shuffleQuizChunks = (quiz) => {
+        const original = [...quiz.chunks];
+        let shuffled = [];
+        let attempt = 0;
+        do {
+          shuffled = original.map(a => ({ ...a })).sort(() => Math.random() - 0.5);
+          attempt++;
+        } while (
+          attempt < 10 && 
+          shuffled.map(s => s.id).join(',') === original.map(o => o.id).join(',')
+        );
+        setShuffledCards(shuffled);
+        setAssembledCards([]);
+      };
+
+      const handleLoginStart = () => {
+        const matchedId = studentId.trim();
+        const matchedName = studentName.trim();
+
+        if (!matchedId || !matchedName) {
+          showNotification("학번과 이름을 올바르게 입력해주세요.", "error");
+          return;
+        }
+
+        setStudentId(matchedId);
+        setStudentName(matchedName);
+        setViewState('student-workspace');
+        showNotification(`${selectedClass} ${selectedGroup} ${matchedName} 학생 환영합니다!`, "success");
+      };
+
+      const handleSelectCard = (card, fromAssembled) => {
+        if (fromAssembled) {
+          setAssembledCards(prev => prev.filter(c => c.id !== card.id));
+          setShuffledCards(prev => [...prev, card]);
+        } else {
+          setShuffledCards(prev => prev.filter(c => c.id !== card.id));
+          setAssembledCards(prev => [...prev, card]);
+        }
+      };
+
+      const handleCheckQuizResult = async () => {
+        const isStageD = activeSidebarTab === 'D';
+        let quiz = null;
+        let currentRoleKey = '';
+        
+        if (isStageD) {
+          quiz = CARD_QUIZ_DATA_D[selectedRole];
+          currentRoleKey = selectedRole;
+        } else {
+          if (selectedRoleE === 'erole1') {
+            quiz = CARD_QUIZ_DATA_E1[selectedDatasetE];
+            currentRoleKey = 'erole1';
+          } else if (selectedRoleE === 'erole2') {
+            quiz = CARD_QUIZ_DATA_E2[selectedDatasetE];
+            currentRoleKey = 'erole2';
+          } else if (selectedRoleE === 'erole3') {
+            quiz = CARD_QUIZ_DATA_E3;
+            currentRoleKey = 'erole3';
+          } else if (selectedRoleE === 'erole4') {
+            quiz = CARD_QUIZ_DATA_E4;
+            currentRoleKey = 'erole4';
+          }
+        }
+        
+        if (!quiz) return;
+
+        if (assembledCards.length < quiz.chunks.length) {
+          showNotification("모든 의미 덩어리 카드를 조립판 위로 조립해 주세요!", "warning");
+          return;
+        }
+
+        const correctIds = quiz.chunks.map(c => c.id).join(',');
+        const currentIds = assembledCards.map(c => c.id).join(',');
+
+        if (correctIds === currentIds) {
+          const fineText = assembledCards.map(c => c.text).join(' ');
+          
+          const submissionData = {
+            date: selectedDate,
+            class: selectedClass,
+            group: selectedGroup,
+            studentId,
+            studentName,
+            role: currentRoleKey,
+            roleName: isStageD 
+              ? getRoleName(selectedRole) 
+              : (currentRoleKey === 'erole1' 
+                  ? `E단계 가설 질문 (${selectedDatasetE})`
+                  : (currentRoleKey === 'erole2' 
+                      ? `E단계 가설 검증 (${selectedDatasetE})` 
+                      : (currentRoleKey === 'erole3' 
+                          ? `E단계 생각 정리` 
+                          : `E단계 건강 영향 분석`))),
+            answer: fineText,
+            timestamp: new Date().toISOString()
+          };
+
+          if (db && user) {
+            try {
+              const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'submissions', `${selectedDate}_${selectedClass}_${selectedGroup}_${studentId}_${currentRoleKey}`);
+              await setDoc(docRef, submissionData);
+              showNotification("정답입니다! 모둠원들과 진척도가 실시간 동기화되었습니다.", "success");
+            } catch (err) {
+              console.error("Firestore Save Fail", err);
+              showNotification("오프라인입니다. 임시저장되었습니다.", "warning");
+            }
+          } else {
+            setAllSubmissions(prev => {
+              const filtered = prev.filter(item => !(item.date === selectedDate && item.class === selectedClass && item.group === selectedGroup && item.studentId === studentId && item.role === currentRoleKey));
+              return [...filtered, { id: `${selectedDate}_${selectedClass}_${selectedGroup}_${studentId}_${currentRoleKey}`, ...submissionData }];
+            });
+            showNotification("정답입니다! (로컬 임시 모드 저장)", "success");
+          }
+
+          playTTS(fineText);
+        } else {
+          setFeedbackModal({
+            isOpen: true,
+            title: `🛑 오답 피드백`,
+            lines: quiz.feedback
+          });
+        }
+      };
+
+      return (
+        <div className="flex flex-col min-h-screen">
+          {notification && (
+            <div className={`fixed top-5 right-5 z-50 flex items-center gap-3 px-5 py-4 rounded-xl shadow-xl border bg-emerald-50 text-emerald-800 border-emerald-200`}>
+              <span className="font-semibold text-sm">{notification.text}</span>
+            </div>
+          )}
+
+          {feedbackModal.isOpen && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-fadeIn">
+              <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-lg w-full p-8 space-y-6 relative overflow-hidden">
+                <div className="absolute top-0 left-0 w-full h-2 bg-rose-500" />
+                <div className="flex items-center gap-3">
+                  <span className="text-3xl">🧩</span>
+                  <h3 className="text-xl font-extrabold text-slate-800 leading-tight">{feedbackModal.title}</h3>
+                </div>
+                <div className="bg-rose-50/50 rounded-2xl p-5 border border-rose-100 space-y-3.5">
+                  <p className="text-xs font-black text-rose-600 uppercase tracking-widest">실시간 진단 피드백</p>
+                  <div className="text-sm font-semibold text-slate-700 space-y-2 leading-relaxed">
+                    {feedbackModal.lines.map((line, idx) => (
+                      <p key={idx} className="border-l-2 border-rose-300 pl-3">{line}</p>
+                    ))}
+                  </div>
+                </div>
+                <button
+                  onClick={() => setFeedbackModal(prev => ({ ...prev, isOpen: false }))}
+                  className="w-full bg-slate-800 hover:bg-slate-900 text-white font-extrabold py-3.5 px-6 rounded-2xl transition-all"
+                >
+                  다시 도전하기 🔄
+                </button>
+              </div>
+            </div>
+          )}
+
+          {viewState === 'student-login' && (
+            <div className="flex-1 flex items-center justify-center p-6 bg-gradient-to-tr from-slate-50 via-blue-50/10 to-indigo-50/20 animate-fadeIn">
+              <div className="w-full max-w-lg bg-white rounded-3xl shadow-2xl border border-slate-100 p-8 text-center relative overflow-hidden">
+                <div className="absolute -top-16 -left-16 w-36 h-36 bg-blue-100/40 rounded-full blur-3xl" />
+                <div className="absolute -bottom-16 -right-16 w-36 h-36 bg-indigo-100/40 rounded-full blur-3xl" />
+
+                <div className="relative z-10">
+                  <div className="inline-flex items-center justify-center w-16 h-16 bg-blue-50 rounded-full text-blue-600 mb-6 text-2xl">
+                    👨‍🎓
+                  </div>
+                  <h2 className="text-3xl font-extrabold text-slate-800 tracking-tight">성찰이 있는 DEEP 프로젝트</h2>
+                  <p className="text-xs text-slate-400 font-semibold tracking-widest mt-1 uppercase">DATA 역량 깨우기 - 학생용</p>
+
+                  <div className="space-y-4 text-left mt-8">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">수업 날짜 선택</label>
+                      <input
+                        type="date"
+                        value={selectedDate}
+                        onChange={(e) => setSelectedDate(e.target.value)}
+                        className="w-full bg-[#F8FAFC] border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none rounded-xl py-3 px-4 text-sm font-semibold transition-all"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">학급 선택</label>
+                        <select
+                          value={selectedClass}
+                          onChange={(e) => setSelectedClass(e.target.value)}
+                          className="w-full bg-[#F8FAFC] border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none rounded-xl py-3 px-4 text-sm font-bold transition-all text-slate-700"
+                        >
+                          {['1반','2반','3반','4반','5반','6반','7반','8반'].map(b => (
+                            <option key={b} value={b}>{b === '1반' ? '3-1반 (1반)' : (b === '2반' ? '3-2반 (2반)' : (b === '3반' ? '3-3반 (3반)' : b))}</option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">모둠(조) 선택</label>
+                        <select
+                          value={selectedGroup}
+                          onChange={(e) => setSelectedGroup(e.target.value)}
+                          className="w-full bg-[#F8FAFC] border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none rounded-xl py-3 px-4 text-sm font-bold transition-all text-slate-700"
+                        >
+                          {['1조','2조','3조','4조','5조','6조'].map(g => (
+                            <option key={g} value={g}>{g}</option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">학번 (예: 3110)</label>
+                        <input
+                          type="text"
+                          placeholder="3110"
+                          value={studentId}
+                          onChange={(e) => setStudentId(e.target.value)}
+                          className="w-full bg-[#F8FAFC] border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none rounded-xl py-3 px-4 text-center text-sm font-semibold placeholder-slate-300 transition-all"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">이름 (예: 신태준)</label>
+                        <input
+                          type="text"
+                          placeholder="신태준"
+                          value={studentName}
+                          onChange={(e) => setStudentName(e.target.value)}
+                          className="w-full bg-[#F8FAFC] border border-slate-200 focus:border-blue-500 focus:ring-4 focus:ring-blue-100 outline-none rounded-xl py-3 px-4 text-center text-sm font-semibold placeholder-slate-300 transition-all"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={handleLoginStart}
+                    className="w-full mt-8 bg-[#2563EB] hover:bg-blue-700 hover:shadow-lg hover:shadow-blue-200 text-white font-extrabold text-sm tracking-wider py-4 rounded-2xl transition-all uppercase active:scale-[0.98] duration-200"
+                  >
+                    LET'S START
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ------------------ STUDENT WORKSPACE (학생용 사이트) ------------------ */}
+          {viewState === 'student-workspace' && (
+            <div className="flex-1 flex flex-col md:flex-row animate-fadeIn">
+              {/* Sidebar Tabs */}
+              <aside className="w-full md:w-24 bg-white border-b md:border-b-0 md:border-r border-slate-100 flex flex-row md:flex-col items-center py-4 md:py-8 justify-around md:justify-start gap-4">
+                <button 
+                  onClick={() => setActiveSidebarTab('D')}
+                  className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all shadow-md ${
+                    activeSidebarTab === 'D' ? 'bg-blue-600 text-white shadow-blue-200 scale-105' : 'bg-slate-50 text-slate-400'
+                  }`}
+                >
+                  <span className="text-xl font-black">D</span>
+                  <span className="text-[9px] font-extrabold uppercase">EX</span>
+                </button>
+
+                <button 
+                  onClick={() => setActiveSidebarTab('E1')}
+                  className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all shadow-md ${
+                    activeSidebarTab === 'E1' ? 'bg-blue-600 text-white shadow-blue-200 scale-105' : 'bg-slate-50 text-slate-400'
+                  }`}
+                >
+                  <span className="text-xl font-black">E</span>
+                  <span className="text-[9px] font-extrabold uppercase">EBE</span>
+                </button>
+
+                <button 
+                  onClick={() => setActiveSidebarTab('E2')}
+                  className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all shadow-md ${
+                    activeSidebarTab === 'E2' ? 'bg-blue-600 text-white shadow-blue-200 scale-105' : 'bg-slate-50 text-slate-400'
+                  }`}
+                >
+                  <span className="text-xl font-black">E</span>
+                  <span className="text-[9px] font-extrabold uppercase">EE</span>
+                </button>
+
+                <button 
+                  onClick={() => setActiveSidebarTab('P')}
+                  className={`w-14 h-14 rounded-2xl flex flex-col items-center justify-center gap-0.5 transition-all shadow-md ${
+                    activeSidebarTab === 'P' ? 'bg-blue-600 text-white shadow-blue-200 scale-105' : 'bg-slate-50 text-slate-400'
+                  }`}
+                >
+                  <span className="text-xl font-black">P</span>
+                  <span className="text-[9px] font-extrabold uppercase">PF</span>
+                </button>
+              </aside>
+
+              {/* Workspace Main Area */}
+              <div className="flex-1 p-6 md:p-8 space-y-8 overflow-y-auto max-w-7xl mx-auto w-full">
+                {/* Header status */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-slate-100 shadow-sm">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center font-bold">
+                      {selectedClass ? selectedClass[0] : "!"}
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-slate-800 text-base flex items-center gap-1.5">
+                        성찰이 있는 DEEP <span className="text-blue-600">{selectedClass} {selectedGroup}</span>
+                      </h3>
+                      <p className="text-xs text-slate-400 font-semibold">
+                        {studentId && studentName ? `${studentId} ${studentName} 학생` : '게스트 세션'} • <span className="text-slate-500 font-medium">{selectedDate}</span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 bg-emerald-50 py-1.5 px-3.5 rounded-full border border-emerald-100">
+                    <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                    <span className="text-xs font-bold text-emerald-800">모둠 실시간 협동모드 가동 중</span>
+                  </div>
+                </div>
+
+                {/* ----------------- STAGE D RENDER ----------------- */}
+                {activeSidebarTab === 'D' && (
+                  <div className="space-y-8 animate-fadeIn">
+                    <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-sm relative overflow-hidden">
+                      <div className="absolute top-0 left-0 w-2 h-full bg-blue-600" />
+                      <div className="flex items-start gap-4">
+                        <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl mt-1">
+                          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        </div>
+                        <div>
+                          <h3 className="text-2xl font-black tracking-tight text-slate-800">D: Data Exploration</h3>
+                          <p className="text-slate-500 font-medium mt-1">역할을 분담하여 우리 모둠원들과 함께 그래프를 탐색하고 퍼즐을 완료하세요.</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
+                        {['role1', 'role2', 'role3', 'role4'].map((rk, idx) => (
+                          <button
+                            key={rk}
+                            onClick={() => setSelectedRole(rk)}
+                            className={`relative text-left p-6 rounded-2xl border-2 transition-all duration-300 transform ${
+                              selectedRole === rk ? 'border-blue-600 bg-blue-50/25 -translate-y-1 shadow-lg' : 'border-slate-100 hover:border-slate-200 bg-white'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase">ROLE 0{idx+1}</span>
+                              {isSubmitted[rk] && (
+                                <span className="bg-emerald-500 text-white p-1 rounded-full text-[10px] font-black animate-bounce flex items-center justify-center w-5 h-5">✓</span>
+                              )}
+                            </div>
+                            <h4 className="font-extrabold text-slate-800 text-lg mt-2.5 leading-snug">{getRoleName(rk)}</h4>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {selectedRole ? (
+                      <div className="bg-white rounded-3xl border border-slate-100 shadow-md p-6 md:p-8 grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
+                        <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100 flex flex-col justify-between">
+                          <div>
+                            <span className="bg-blue-100 text-blue-700 text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">
+                              {selectedRole === 'role4' ? 'Role 4: 탐구 질문 작성' : `${selectedRole.toUpperCase()} 실시간 추세선`}
+                            </span>
+                          </div>
+
+                          {selectedRole === 'role1' && (
+                            <div className="flex-1 flex flex-col items-center justify-center bg-white p-4 rounded-xl border border-slate-100 mt-4">
+                              <h5 className="font-bold text-slate-700 text-sm mb-2 text-center">☕ (Korea&Vietnam) More tired → More Caffeine</h5>
+                              <div className="w-full h-80 md:h-[380px] max-w-2xl mt-3 relative">
+                                <svg viewBox="0 0 400 240" className="w-full h-full">
+                                  <line x1="50" y1="20" x2="50" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="40" stroke="#B91C1C" strokeWidth="3" className="animate-trend-line" />
+                                  <text x="10" y="60" fontSize="8" fill="#475569">Caffeine (Y)</text>
+                                  <text x="120" y="215" fontSize="10" fill="#475569">Level of tiredness (X)</text>
+                                  {[{x: 80, y: 180}, {x: 140, y: 170}, {x: 200, y: 140}, {x: 270, y: 85}, {x: 340, y: 65}].map((p, i) => (
+                                    <circle key={i} cx={p.x} cy={p.y} r="4" fill="#D97706" />
+                                  ))}
+                                </svg>
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedRole === 'role2' && (
+                            <div className="flex-1 flex flex-col items-center justify-center bg-white p-4 rounded-xl border border-slate-100 mt-4">
+                              <h5 className="font-bold text-slate-700 text-sm mb-2 text-center">🇰🇷 (Korean) More tired → 🔋 More energy drinks</h5>
+                              <div className="w-full h-80 md:h-[380px] max-w-2xl mt-3 relative">
+                                <svg viewBox="0 0 400 240" className="w-full h-full">
+                                  <line x1="50" y1="20" x2="50" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="45" stroke="#B91C1C" strokeWidth="3" className="animate-trend-line" />
+                                  <text x="10" y="60" fontSize="8" fill="#475569">Energy (Y)</text>
+                                  <text x="120" y="215" fontSize="10" fill="#475569">Level of tiredness (X)</text>
+                                  {[{x: 90, y: 175}, {x: 160, y: 145}, {x: 220, y: 110}, {x: 300, y: 70}].map((p, i) => (
+                                    <circle key={i} cx={p.x} cy={p.y} r="4" fill="#D97706" />
+                                  ))}
+                                </svg>
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedRole === 'role3' && (
+                            <div className="flex-1 flex flex-col items-center justify-center bg-white p-4 rounded-xl border border-slate-100 mt-4">
+                              <h5 className="font-bold text-slate-700 text-sm mb-2 text-center flex items-center gap-1.5">🇻🇳 (Vietnam) More tired → 🍵 More tea</h5>
+                              <div className="w-full h-80 md:h-[380px] max-w-2xl mt-3 relative">
+                                <svg viewBox="0 0 400 240" className="w-full h-full">
+                                  <line x1="50" y1="20" x2="50" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="50" stroke="#B91C1C" strokeWidth="3" className="animate-trend-line" />
+                                  <text x="10" y="60" fontSize="8" fill="#475569">Tea (Y)</text>
+                                  <text x="120" y="215" fontSize="10" fill="#475569">Level of tiredness (X)</text>
+                                  {[{x: 100, y: 165}, {x: 190, y: 120}, {x: 270, y: 85}, {x: 340, y: 55}].map((p, i) => (
+                                    <circle key={i} cx={p.x} cy={p.y} r="4" fill="#D97706" />
+                                  ))}
+                                </svg>
+                              </div>
+                            </div>
+                          )}
+
+                          {selectedRole === 'role4' && (
+                            <div className="flex-1 flex flex-col bg-white p-4 rounded-xl border border-slate-100 mt-4 space-y-6">
+                              <div className="bg-slate-50 p-4 rounded-2xl border">
+                                <h6 className="text-xs font-bold text-slate-700 mb-1">🇰🇷 Korean Tiredness vs Energy Drinks</h6>
+                                <div className="w-full h-44 relative">
+                                  <svg viewBox="0 0 400 120" className="w-full h-full">
+                                    <line x1="40" y1="10" x2="40" y2="100" stroke="#64748B" />
+                                    <line x1="40" y1="100" x2="380" y2="100" stroke="#64748B" />
+                                    <line x1="40" y1="100" x2="380" y2="20" stroke="#B91C1C" strokeWidth="2.5" className="animate-trend-line" />
+                                  </svg>
+                                </div>
+                              </div>
+                              <div className="bg-slate-50 p-4 rounded-2xl border">
+                                <h6 className="text-xs font-bold text-slate-700 mb-1">🇻🇳 Vietnamese Tiredness vs Tea</h6>
+                                <div className="w-full h-44 relative">
+                                  <svg viewBox="0 0 400 120" className="w-full h-full">
+                                    <line x1="40" y1="10" x2="40" y2="100" stroke="#64748B" />
+                                    <line x1="40" y1="100" x2="380" y2="100" stroke="#64748B" />
+                                    <line x1="40" y1="100" x2="380" y2="30" stroke="#B91C1C" strokeWidth="2.5" className="animate-trend-line" />
+                                  </svg>
+                                </div>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Right Side */}
+                        <div className="flex flex-col justify-between p-2">
+                          <div className="space-y-4">
+                            <div className="flex items-center justify-between bg-blue-50 p-3 rounded-2xl border border-blue-100">
+                              <div className="flex items-center gap-2">
+                                <button
+                                  onClick={() => playTTS(CARD_QUIZ_DATA_D[selectedRole].sentence)}
+                                  className="w-10 h-10 bg-blue-600 hover:bg-blue-700 text-white rounded-full flex items-center justify-center shadow-md active:scale-90"
+                                >
+                                  🔊
+                                </button>
+                                <span className="text-xs font-bold text-blue-800">의미 덩어리 카드를 조립해 보세요.</span>
+                              </div>
+                            </div>
+
+                            <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 text-xs text-slate-600">
+                              <p className="font-bold mb-2">✍️ 한글 의미 가이드:</p>
+                              <ul className="space-y-1">
+                                {CARD_QUIZ_DATA_D[selectedRole].chunks.map((chk, i) => (
+                                  <li key={i}><span className="font-bold text-blue-600">덩어리 {i+1}:</span> {chk.translation}</li>
+                                ))}
+                              </ul>
+                            </div>
+
+                            <div className="border-2 border-dashed border-slate-200 rounded-2xl p-4 min-h-[110px] bg-white flex flex-col justify-center">
+                              {assembledCards.length > 0 ? (
+                                <div className="space-y-2">
+                                  {assembledCards.map((c, i) => (
+                                    <div key={c.id} onClick={() => handleSelectCard(c, true)} className="bg-blue-50 hover:bg-rose-50 border border-blue-100 p-2.5 rounded-xl text-xs cursor-pointer flex justify-between">
+                                      <span><strong className="text-blue-700">STEP {i+1}:</strong> {c.text}</span>
+                                      <span className="text-slate-400">✕</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-center text-xs text-slate-400">나열된 카드를 아래에서 차례대로 탭하세요.</p>
+                              )}
+                            </div>
+
+                            <div className="space-y-2">
+                              <p className="text-xs font-bold text-slate-500">대기 카드</p>
+                              <div className="flex flex-col gap-2">
+                                {shuffledCards.map(c => (
+                                  <button key={c.id} onClick={() => handleSelectCard(c, false)} className="bg-white border p-3 rounded-xl text-left text-xs font-semibold hover:border-blue-300">
+                                    {c.text} <span className="text-slate-400 block text-[10px] font-normal">({c.translation})</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="mt-8 space-y-3">
+                            <button onClick={handleCheckQuizResult} className="w-full bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold py-4 px-6 rounded-2xl text-sm">
+                              CHECK RESULT 🎯
+                            </button>
+                            {isSubmitted[selectedRole] && (
+                              <a href="https://script.google.com/macros/s/AKfycbyPucAV5jSuZNKYa2tWcnniaZKBWhoGca4HCAogMrnFORcd-Dt9LaFa26k6FrT9x09HtQ/exec" target="_blank" rel="noreferrer" className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold py-4 px-6 rounded-2xl text-sm block text-center animate-pulse">
+                                📝 Learning Reflective Journal 성찰 성장 기록장 작성하기
+                              </a>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                )}
+
+                {/* ----------------- STAGE E (Evidence-based Execution) RENDER ----------------- */}
+                {activeSidebarTab === 'E1' && (
+                  <div className="space-y-8 animate-fadeIn">
+                    <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-sm relative overflow-hidden">
+                      <div className="absolute top-0 left-0 w-2 h-full bg-blue-600" />
+                      <div className="flex items-start gap-4">
+                        <div className="p-3 bg-blue-50 text-blue-600 rounded-2xl mt-1">
+                          <svg className="w-6 h-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
+                          </svg>
+                        </div>
+                        <div>
+                          <h3 className="text-2xl font-black tracking-tight text-slate-800">E: Evidence-based Execution</h3>
+                          <p className="text-slate-500 font-medium mt-1">모둠 가설을 수립하고 실증적인 연계 데이터를 분석하여 증거를 기반으로 가설을 입증해 보세요.</p>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-8">
+                        <button
+                          onClick={() => setSelectedRoleE('erole1')}
+                          className={`relative text-left p-6 rounded-2xl border-2 transition-all duration-300 transform ${
+                            selectedRoleE === 'erole1' ? 'border-blue-600 bg-blue-50/25 -translate-y-1 shadow-lg' : 'border-slate-100 hover:border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase">ROLE 01</span>
+                            {isSubmittedE.erole1 && (
+                              <span className="bg-emerald-500 text-white p-1 rounded-full text-[10px] font-black animate-bounce flex items-center justify-center w-5 h-5">✓</span>
+                            )}
+                          </div>
+                          <h4 className="font-extrabold text-slate-800 text-base mt-2.5 leading-snug">우리 조 가설 질문 설계</h4>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            if (!isSubmittedE.erole1) {
+                              showNotification("먼저 '우리 조 가설 질문 설계'를 완료해 주세요!", "warning");
+                              return;
+                            }
+                            setSelectedRoleE('erole2');
+                          }}
+                          className={`relative text-left p-6 rounded-2xl border-2 transition-all duration-300 transform ${
+                            selectedRoleE === 'erole2' ? 'border-blue-600 bg-blue-50/25 -translate-y-1 shadow-lg' : 'border-slate-100 hover:border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase">ROLE 02</span>
+                            {isSubmittedE.erole2 && (
+                              <span className="bg-emerald-500 text-white p-1 rounded-full text-[10px] font-black animate-bounce flex items-center justify-center w-5 h-5">✓</span>
+                            )}
+                          </div>
+                          <h4 className="font-extrabold text-slate-800 text-base mt-2.5 leading-snug">데이터를 통한 우리 조 가설 검증</h4>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            if (!isSubmittedE.erole2) {
+                              showNotification("먼저 '데이터를 통한 우리 조 가설 검증'을 수행해 주세요!", "warning");
+                              return;
+                            }
+                            setSelectedRoleE('erole3');
+                          }}
+                          className={`relative text-left p-6 rounded-2xl border-2 transition-all duration-300 transform ${
+                            selectedRoleE === 'erole3' ? 'border-blue-600 bg-blue-50/25 -translate-y-1 shadow-lg' : 'border-slate-100 hover:border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase">ROLE 03</span>
+                            {isSubmittedE.erole3 && (
+                              <span className="bg-emerald-500 text-white p-1 rounded-full text-[10px] font-black animate-bounce flex items-center justify-center w-5 h-5">✓</span>
+                            )}
+                          </div>
+                          <h4 className="font-extrabold text-slate-800 text-base mt-2.5 leading-snug">가설 검증 후 우리 조 생각 쓰기</h4>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            if (!isSubmittedE.erole3) {
+                              showNotification("먼저 '가설 검증 후 우리 조 생각 쓰기'를 마쳐주세요!", "warning");
+                              return;
+                            }
+                            setSelectedRoleE('erole4');
+                          }}
+                          className={`relative text-left p-6 rounded-2xl border-2 transition-all duration-300 transform ${
+                            selectedRoleE === 'erole4' ? 'border-blue-600 bg-blue-50/25 -translate-y-1 shadow-lg' : 'border-slate-100 hover:border-slate-200 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-black tracking-widest text-slate-400 uppercase">ROLE 04</span>
+                            {isSubmittedE.erole4 && (
+                              <span className="bg-emerald-500 text-white p-1 rounded-full text-[10px] font-black animate-bounce flex items-center justify-center w-5 h-5">✓</span>
+                            )}
+                          </div>
+                          <h4 className="font-extrabold text-slate-800 text-base mt-2.5 leading-snug">건강에 미칠 영향 데이터 분석</h4>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* E-Stage Role 1 (🟢 Student 1 개편안 반영) */}
+                    {selectedRoleE === 'erole1' && (
+                      <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-sm space-y-6 animate-fadeIn">
+                        <div className="border-b border-slate-100 pb-4">
+                          <h4 className="text-xl font-black text-slate-800">ROLE 01: 우리 조 가설 질문 설계</h4>
+                          <p className="text-xs text-slate-500 mt-1 leading-relaxed">
+                            베트남 친구들에게 "너희 나라 문화에 대해 이런 궁금증(가설)이 생겼어"라고 질문을 던지는 문장입니다. 요인 지표를 선택하고 카드를 알맞게 조립해 보세요.
+                          </p>
+                        </div>
+
+                        <div className="flex gap-2 bg-slate-50 p-2 rounded-xl border w-fit">
+                          {['production', 'accessibility', 'price'].map(idxDataset => (
+                            <button 
+                              key={idxDataset}
+                              onClick={() => setSelectedDatasetE(idxDataset)} 
+                              className={`px-3 py-1 text-xs font-bold rounded-lg transition-all ${selectedDatasetE === idxDataset ? 'bg-blue-600 text-white' : 'text-slate-600'}`}
+                            >
+                              {idxDataset === 'price' ? '가격' : (idxDataset === 'accessibility' ? '접근성' : '생산량')}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                          <div className="bg-slate-50 p-6 rounded-2xl border flex flex-col justify-center text-center">
+                            <span className="text-xs font-bold text-slate-400 block uppercase tracking-widest mb-2">가설 질문 영어 해석 양식</span>
+                            <p className="text-sm font-bold text-slate-700 leading-relaxed font-serif bg-white p-4 rounded-xl border">
+                              "We wanted to know if a better <span className="text-blue-600 border-b border-blue-600 px-1 font-bold">{selectedDatasetE}</span> makes Vietnamese students drink more tea."
+                            </p>
+                            <p className="text-[10px] text-slate-400 mt-2">
+                              (우리는 더 좋은 <span className="text-blue-500 font-bold">{selectedDatasetE === 'price' ? '가격' : (selectedDatasetE === 'accessibility' ? '접근성' : '생산량')}</span>이 베트남 학생들이 차를 더 많이 마시게 만드는지 알고 싶었어.)
+                            </p>
+                          </div>
+
+                          <div className="flex flex-col justify-between p-2">
+                            <div className="space-y-4">
+                              <div className="flex items-center justify-between bg-blue-50 p-2.5 rounded-xl border border-blue-100">
+                                <button
+                                  onClick={() => playTTS(CARD_QUIZ_DATA_E1[selectedDatasetE].sentence)}
+                                  className="w-8 h-8 bg-blue-600 text-white rounded-full flex items-center justify-center shadow text-xs"
+                                >
+                                  🔊
+                                </button>
+                                <span className="text-xs font-bold text-blue-800">의미 덩어리 카드 결합</span>
+                              </div>
+
+                              <div className="border-2 border-dashed border-slate-200 rounded-xl p-3 min-h-[90px] bg-white flex flex-col justify-center">
+                                {assembledCards.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {assembledCards.map((c, i) => (
+                                      <div key={c.id} onClick={() => handleSelectCard(c, true)} className="bg-blue-50 hover:bg-rose-50 border border-blue-100 p-2 rounded-xl text-xs cursor-pointer flex justify-between">
+                                        <span><strong className="text-blue-700">STEP {i+1}:</strong> {c.text}</span>
+                                        <span className="text-slate-400">✕</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-center text-xs text-slate-400">아래 카드를 탭하여 질문 문장을 완성해 보세요.</p>
+                                )}
+                              </div>
+
+                              <div className="space-y-1">
+                                <p className="text-xs font-bold text-slate-500">대기 카드</p>
+                                <div className="flex flex-col gap-2">
+                                  {shuffledCards.map(c => (
+                                    <button key={c.id} onClick={() => handleSelectCard(c, false)} className="bg-white border p-2.5 rounded-xl text-left text-xs font-semibold hover:border-blue-300">
+                                      {c.text} <span className="text-slate-400 block text-[10px] font-normal">({c.translation})</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            <button onClick={handleCheckQuizResult} className="w-full mt-4 bg-blue-600 hover:bg-blue-700 text-white font-extrabold py-3.5 rounded-xl text-xs">
+                              CHECK RESULT 🎯
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* E-Stage Role 2 (🟡 Student 2 개편안 반영) */}
+                    {selectedRoleE === 'erole2' && (
+                      <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-sm space-y-6 animate-fadeIn">
+                        
+                        <div className="border-b border-slate-100 pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div>
+                            <h4 className="text-xl font-black text-slate-800">ROLE 02: 데이터를 통한 가설 검증 및 베트남 친구에게 질문 확인</h4>
+                            <p className="text-xs text-slate-400 mt-1">분석 데이터를 보면서 알아낸 사실을 질문 형태로 조립해 베트남 친구들에게 확인을 받으세요.</p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button 
+                              onClick={() => setSelectedDatasetE('production')} 
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${selectedDatasetE === 'production' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                            >
+                              📊 생산량-소비량
+                            </button>
+                            <button 
+                              onClick={() => setSelectedDatasetE('accessibility')} 
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${selectedDatasetE === 'accessibility' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                            >
+                              🗺️ 접근성-소비량
+                            </button>
+                            <button 
+                              onClick={() => setSelectedDatasetE('price')} 
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${selectedDatasetE === 'price' ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600'}`}
+                            >
+                              🏷️ 가격-소비량
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
+                          <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100 flex flex-col justify-between">
+                            {selectedDatasetE === 'production' && (
+                              <div className="flex-1 bg-white p-4 rounded-xl border border-slate-100 flex flex-col items-center animate-fadeIn justify-center">
+                                <h5 className="font-extrabold text-slate-800 text-sm mb-3">📈 2024년 전세계 차(tea) 시장 분석</h5>
+                                <svg viewBox="0 0 400 240" className="w-full h-72 md:h-[320px]">
+                                  <line x1="50" y1="40" x2="380" y2="40" stroke="#E2E8F0" strokeWidth="1" />
+                                  <line x1="50" y1="80" x2="380" y2="80" stroke="#E2E8F0" strokeWidth="1" />
+                                  <line x1="50" y1="120" x2="380" y2="120" stroke="#E2E8F0" strokeWidth="1" />
+                                  <line x1="50" y1="160" x2="380" y2="160" stroke="#E2E8F0" strokeWidth="1" />
+                                  
+                                  <line x1="50" y1="20" x2="50" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="200" stroke="#475569" strokeWidth="2" />
+                                  
+                                  <line x1="50" y1="180" x2="370" y2="45" stroke="#2563EB" strokeWidth="3" strokeDasharray="5" className="animate-trend-line" />
+                                  
+                                  <circle cx="100" cy="180" r="5" fill="#1E293B" /><text x="110" y="183" fontSize="8" fontWeight="bold">대한민국</text>
+                                  <circle cx="160" cy="150" r="4" fill="#64748B" /><text x="170" y="153" fontSize="8">영국</text>
+                                  <circle cx="200" cy="130" r="4" fill="#64748B" /><text x="210" y="133" fontSize="8">러시아</text>
+                                  <circle cx="230" cy="135" r="4" fill="#64748B" /><text x="240" y="138" fontSize="8">일본</text>
+                                  <circle cx="220" cy="50" r="5" fill="#64748B" /><text x="230" y="53" fontSize="8">아일랜드</text>
+                                  <circle cx="330" cy="55" r="6" fill="#3B82F6" /><text x="310" y="70" fontSize="9" fontWeight="bold" fill="#2563EB">베트남</text>
+                                  
+                                  <text x="5" y="30" fontSize="8" fill="#475569">1인당 소비량(파운드)</text>
+                                  <text x="150" y="218" fontSize="8" fill="#475569">연간 차 생산량 (백만 킬로그램)</text>
+                                </svg>
+                              </div>
+                            )}
+
+                            {selectedDatasetE === 'accessibility' && (
+                              <div className="flex-1 bg-white p-4 rounded-xl border border-slate-100 flex flex-col items-center animate-fadeIn justify-center">
+                                <h5 className="font-extrabold text-slate-800 text-sm mb-1">🗺️ 접근성 및 버블티 매장 분포 분석</h5>
+                                <div className="grid grid-cols-2 gap-4 w-full mt-2">
+                                  <div className="bg-blue-50/50 p-2 rounded-lg text-[9px] text-slate-600">
+                                    <p className="font-bold text-slate-800">🇰🇷 한국 버블티 매장</p>
+                                    <p className="text-blue-600 font-extrabold text-xs">총 250개 매장</p>
+                                  </div>
+                                  <div className="bg-emerald-50/50 p-2 rounded-lg text-[9px] text-slate-600">
+                                    <p className="font-bold text-slate-800">🇻🇳 베트남 버블티 매장</p>
+                                    <p className="text-emerald-600 font-extrabold text-xs">총 364개 매장</p>
+                                  </div>
+                                </div>
+                                <svg viewBox="0 0 400 140" className="w-full h-64 md:h-80 mt-4">
+                                  <line x1="50" y1="10" x2="50" y2="110" stroke="#475569" />
+                                  <line x1="50" y1="110" x2="380" y2="110" stroke="#475569" />
+                                  <line x1="50" y1="110" x2="350" y2="20" stroke="#B91C1C" strokeWidth="2.5" className="animate-trend-line" />
+                                  <text x="120" y="125" fontSize="8">면적 별 버블티 매장 갯수 (매장/km²)</text>
+                                  <text x="8" y="40" fontSize="8" transform="rotate(-90 8 40)">차 소비량(kg/년)</text>
+                                </svg>
+                              </div>
+                            )}
+
+                            {selectedDatasetE === 'price' && (
+                              <div className="flex-1 bg-white p-4 rounded-xl border border-slate-100 flex flex-col items-center animate-fadeIn justify-center">
+                                <h5 className="font-extrabold text-slate-800 text-sm mb-1">🏷️ 음료 단가 & 차 소비량의 상관관계 (Negative)</h5>
+                                <svg viewBox="0 0 400 240" className="w-full h-72 md:h-[320px] mt-2">
+                                  <line x1="50" y1="20" x2="50" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="200" x2="380" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="50" y1="40" x2="350" y2="180" stroke="#DC2626" strokeWidth="3" className="animate-trend-line" />
+                                  
+                                  <circle cx="80" cy="40" r="10" fill="#22C55E" /><text x="100" y="44" fontSize="8" fontWeight="bold">차 (Tea - 1,200원)</text>
+                                  <circle cx="180" cy="110" r="10" fill="#3B82F6" /><text x="200" y="114" fontSize="8" fontWeight="bold">탄산음료 (2,300원)</text>
+                                  <circle cx="300" cy="170" r="10" fill="#F59E0B" /><text x="250" y="195" fontSize="8" fontWeight="bold">커피/코코아 (3,800원)</text>
+                                  
+                                  <text x="120" y="218" fontSize="8">카페인 함유 음료 가격(원)</text>
+                                  <text x="5" y="30" fontSize="8" fill="#475569">1인당 소비량(kg/년)</text>
+                                </svg>
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="flex flex-col justify-between p-2">
+                            <div className="space-y-4">
+                              <div className="flex items-center justify-between bg-blue-50 p-3 rounded-2xl border border-blue-100">
+                                <button
+                                  onClick={() => playTTS(CARD_QUIZ_DATA_E2[selectedDatasetE].sentence)}
+                                  className="w-10 h-10 bg-blue-600 hover:bg-blue-700 text-white rounded-full flex items-center justify-center shadow-md"
+                                >
+                                  🔊
+                                </button>
+                                <span className="text-xs font-bold text-blue-800">의미 덩어리 카드 결합</span>
+                              </div>
+
+                              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 text-xs text-slate-600">
+                                <p className="font-bold mb-2">✍️ 한글 의미 가이드:</p>
+                                <ul className="space-y-1">
+                                  {CARD_QUIZ_DATA_E2[selectedDatasetE].chunks.map((chk, i) => (
+                                    <li key={i}><span className="font-bold text-blue-600">덩어리 {i+1}:</span> {chk.translation}</li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              <div className="border-2 border-dashed border-slate-200 rounded-2xl p-4 min-h-[110px] bg-white flex flex-col justify-center">
+                                {assembledCards.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {assembledCards.map((c, i) => (
+                                      <div key={c.id} onClick={() => handleSelectCard(c, true)} className="bg-blue-50 hover:bg-rose-50 border border-blue-100 p-2.5 rounded-xl text-xs cursor-pointer flex justify-between">
+                                        <span><strong className="text-blue-700">STEP {i+1}:</strong> {c.text}</span>
+                                        <span className="text-slate-400">✕</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-center text-xs text-slate-400">아래 카드를 터치해 가설 검증 질문을 구성하세요.</p>
+                                )}
+                              </div>
+
+                              <div className="space-y-2">
+                                <p className="text-xs font-bold text-slate-500">대기 카드</p>
+                                <div className="flex flex-col gap-2">
+                                  {shuffledCards.map(c => (
+                                    <button key={c.id} onClick={() => handleSelectCard(c, false)} className="bg-white border p-3 rounded-xl text-left text-xs font-semibold hover:border-blue-300">
+                                      {c.text} <span className="text-slate-400 block text-[10px] font-normal">({c.translation})</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="mt-8 space-y-3">
+                              <button onClick={handleCheckQuizResult} className="w-full bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold py-4 px-6 rounded-2xl text-sm">
+                                CHECK RESULT 🎯
+                              </button>
+                              {isSubmittedE.erole2 && (
+                                <a href="https://script.google.com/macros/s/AKfycbyPucAV5jSuZNKYa2tWcnniaZKBWhoGca4HCAogMrnFORcd-Dt9LaFa26k6FrT9x09HtQ/exec" target="_blank" rel="noreferrer" className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold py-4 px-6 rounded-2xl text-sm block text-center animate-pulse">
+                                  📝 Learning Reflective Journal 성찰 성장 기록장 작성하기
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* E-Stage Role 3 (🟠 Student 3 개편안 반영) */}
+                    {selectedRoleE === 'erole3' && (
+                      <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-sm space-y-6 animate-fadeIn">
+                        <div className="border-b border-slate-100 pb-4">
+                          <h4 className="text-xl font-black text-slate-800">ROLE 03: 가설 검증 후 우리 조 생각 쓰기</h4>
+                          <p className="text-xs text-slate-400 mt-1">그 데이터를 통해 베트남의 \'차 문화\'에 대해 이해하게 된 우리 조의 생각을 공유하는 문장입니다.</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
+                          <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100 flex flex-col justify-center">
+                            <div className="bg-white p-6 rounded-2xl border border-slate-200 text-center relative overflow-hidden space-y-4">
+                              <span className="text-5xl block animate-pulse">💡</span>
+                              <h5 className="font-extrabold text-slate-700 text-sm">성찰 문장 레이아웃 예시</h5>
+                              <p className="text-xs text-slate-500 leading-relaxed font-mono bg-slate-50 p-4 rounded-xl border">
+                                "So, we think that tea is a huge and very important part of Vietnamese culture."
+                              </p>
+                              <p className="text-[10px] text-slate-400">
+                                (그래서 우리는 차가 베트남 문화에서 엄청나고 아주 중요한 부분이라고 생각해.)
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col justify-between p-2">
+                            <div className="space-y-4">
+                              <div className="flex items-center justify-between bg-blue-50 p-3 rounded-2xl border border-blue-100">
+                                <button
+                                  onClick={() => playTTS(CARD_QUIZ_DATA_E3.sentence)}
+                                  className="w-10 h-10 bg-blue-600 hover:bg-blue-700 text-white rounded-full flex items-center justify-center shadow-md"
+                                >
+                                  🔊
+                                </button>
+                                <span className="text-xs font-bold text-blue-800">의미 덩어리 카드 조립</span>
+                              </div>
+
+                              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 text-xs text-slate-600">
+                                <p className="font-bold mb-2">✍️ 한글 의미 가이드:</p>
+                                <ul className="space-y-1">
+                                  {CARD_QUIZ_DATA_E3.chunks.map((chk, i) => (
+                                    <li key={i}><span className="font-bold text-blue-600">덩어리 {i+1}:</span> {chk.translation}</li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              <div className="border-2 border-dashed border-slate-200 rounded-2xl p-4 min-h-[110px] bg-white flex flex-col justify-center">
+                                {assembledCards.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {assembledCards.map((c, i) => (
+                                      <div key={c.id} onClick={() => handleSelectCard(c, true)} className="bg-blue-50 hover:bg-rose-50 border border-blue-100 p-2.5 rounded-xl text-xs cursor-pointer flex justify-between">
+                                        <span><strong className="text-blue-700">STEP {i+1}:</strong> {c.text}</span>
+                                        <span className="text-slate-400">✕</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-center text-xs text-slate-400">아래 카드를 아래에서 탭하여 생각을 완성하세요.</p>
+                                )}
+                              </div>
+
+                              <div className="space-y-2">
+                                <p className="text-xs font-bold text-slate-500">대기 카드</p>
+                                <div className="flex flex-col gap-2">
+                                  {shuffledCards.map(c => (
+                                    <button key={c.id} onClick={() => handleSelectCard(c, false)} className="bg-white border p-3 rounded-xl text-left text-xs font-semibold hover:border-blue-300">
+                                      {c.text} <span className="text-slate-400 block text-[10px] font-normal">({c.translation})</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="mt-8 space-y-3">
+                              <button onClick={handleCheckQuizResult} className="w-full bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold py-4 px-6 rounded-2xl text-sm">
+                                CHECK RESULT 🎯
+                              </button>
+                              {isSubmittedE.erole3 && (
+                                <a href="https://script.google.com/macros/s/AKfycbyPucAV5jSuZNKYa2tWcnniaZKBWhoGca4HCAogMrnFORcd-Dt9LaFa26k6FrT9x09HtQ/exec" target="_blank" rel="noreferrer" className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold py-4 px-6 rounded-2xl text-sm block text-center animate-pulse">
+                                  📝 Learning Reflective Journal 성찰 성장 기록장 작성하기
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* E-Stage Role 4 (🔴 Student 4 개편안 반영) */}
+                    {selectedRoleE === 'erole4' && (
+                      <div className="bg-white rounded-3xl border border-slate-100 p-8 shadow-sm space-y-6 animate-fadeIn">
+                        <div className="border-b border-slate-100 pb-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                          <div>
+                            <h4 className="text-xl font-black text-slate-800">ROLE 04: 건강에 미칠 영향 데이터 분석</h4>
+                            <p className="text-xs text-slate-500 mt-1">\'건강\'이라는 단원 주제에 맞춰, 달달한 차 문화와 건강(여드름 등) 데이터 결과를 확인하고 의견을 교환하는 영어 성찰문입니다.</p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            <button 
+                              onClick={() => setSelectedDatasetE4('weight')} 
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${selectedDatasetE4 === 'weight' ? 'bg-rose-600 text-white shadow-md shadow-rose-200' : 'bg-slate-100 text-slate-600'}`}
+                            >
+                              ⚖️ 비만 / 체중 증가
+                            </button>
+                            <button 
+                              onClick={() => setSelectedDatasetE4('pressure')} 
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${selectedDatasetE4 === 'pressure' ? 'bg-rose-600 text-white shadow-md shadow-rose-200' : 'bg-slate-100 text-slate-600'}`}
+                            >
+                              ❤️ 고혈압
+                            </button>
+                            <button 
+                              onClick={() => setSelectedDatasetE4('acne')} 
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${selectedDatasetE4 === 'acne' ? 'bg-rose-600 text-white shadow-md shadow-rose-200' : 'bg-slate-100 text-slate-600'}`}
+                            >
+                              👤 여드름
+                            </button>
+                            <button 
+                              onClick={() => setSelectedDatasetE4('sugar')} 
+                              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${selectedDatasetE4 === 'sugar' ? 'bg-rose-600 text-white shadow-md shadow-rose-200' : 'bg-slate-100 text-slate-600'}`}
+                            >
+                              🍬 고혈당
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-stretch">
+                          <div className="bg-slate-50 rounded-2xl p-6 border border-slate-100 flex flex-col justify-between shadow-sm relative">
+                            <div className="mb-2">
+                              <span className="bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-wider">
+                                Health Risk Scatter-Curve
+                              </span>
+                            </div>
+
+                            <div className="flex-1 flex flex-col items-center justify-center py-4">
+                              <div className="w-full h-80 md:h-[350px] relative">
+                                <svg key={selectedDatasetE4} viewBox="0 0 400 240" className="w-full h-full">
+                                  {[40, 80, 120, 160, 200].map(y => (
+                                    <line key={y} x1="90" y1={y} x2="380" y2={y} stroke="#E2E8F0" strokeWidth="1" strokeDasharray="3" />
+                                  ))}
+                                  {[90, 138, 186, 234, 282, 330, 378].map(x => (
+                                    <line key={x} x1={x} y1="20" x2={x} y2="200" stroke="#E2E8F0" strokeWidth="1" strokeDasharray="3" />
+                                  ))}
+                                  <line x1="90" y1="20" x2="90" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <line x1="90" y1="200" x2="380" y2="200" stroke="#475569" strokeWidth="2" />
+                                  <polygon points="90,15 86,24 94,24" fill="#475569" />
+                                  <polygon points="385,200 376,196 376,204" fill="#475569" />
+
+                                  <path d="M 90,195 Q 260,185 365,45" fill="none" stroke="#3B82F6" strokeWidth="4" className="animate-trend-line" />
+
+                                  <g transform="translate(100, 210)">
+                                    <text x="35" y="14" fill="#1E293B" fontSize="11" fontWeight="extrabold">The more sweet tea you drink</text>
+                                    <text x="10" y="14" fontSize="14">🍹</text>
+                                  </g>
+
+                                  {selectedDatasetE4 === 'weight' && (
+                                    <g transform="translate(10, 40)">
+                                      <text x="0" y="20" fill="#1E293B" fontSize="13" fontWeight="black">Weight</text>
+                                      <text x="0" y="36" fill="#1E293B" fontSize="13" fontWeight="black">gain</text>
+                                      <text x="0" y="52" fill="#475569" fontSize="11" fontWeight="semibold">(fatter)</text>
+                                      <text x="15" y="85" fontSize="30">⚖️</text>
+                                    </g>
+                                  )}
+                                  {selectedDatasetE4 === 'pressure' && (
+                                    <g transform="translate(10, 40)">
+                                      <text x="0" y="20" fill="#1E293B" fontSize="13" fontWeight="black">Blood</text>
+                                      <text x="0" y="36" fill="#1E293B" fontSize="13" fontWeight="black">pressure</text>
+                                      <text x="0" y="52" fill="#475569" fontSize="11" fontWeight="semibold">(혈압)</text>
+                                      <text x="15" y="85" fontSize="30">❤️</text>
+                                    </g>
+                                  )}
+                                  {selectedDatasetE4 === 'acne' && (
+                                    <g transform="translate(10, 40)">
+                                      <text x="0" y="20" fill="#1E293B" fontSize="13" fontWeight="black">Acne</text>
+                                      <text x="0" y="36" fill="#475569" fontSize="11" fontWeight="semibold">(여드름)</text>
+                                      <text x="15" y="70" fontSize="30">👤</text>
+                                    </g>
+                                  )}
+                                  {selectedDatasetE4 === 'sugar' && (
+                                    <g transform="translate(10, 40)">
+                                      <text x="0" y="20" fill="#1E293B" fontSize="13" fontWeight="black">Blood</text>
+                                      <text x="0" y="36" fill="#1E293B" fontSize="13" fontWeight="black">sugar</text>
+                                      <text x="0" y="52" fill="#475569" fontSize="11" fontWeight="semibold">(혈당)</text>
+                                      <text x="15" y="85" fontSize="30">🍬</text>
+                                    </g>
+                                  )}
+                                </svg>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex flex-col justify-between p-2">
+                            <div className="space-y-4">
+                              <div className="flex items-center justify-between bg-blue-50 p-3 rounded-2xl border border-blue-100">
+                                <button
+                                  onClick={() => playTTS(CARD_QUIZ_DATA_E4.sentence)}
+                                  className="w-10 h-10 bg-blue-600 hover:bg-blue-700 text-white rounded-full flex items-center justify-center shadow-md"
+                                >
+                                  🔊
+                                </button>
+                                <span className="text-xs font-bold text-blue-800">의미 덩어리 카드 결합</span>
+                              </div>
+
+                              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 text-xs text-slate-600">
+                                <p className="font-bold mb-2">✍️ 한글 의미 가이드:</p>
+                                <ul className="space-y-1">
+                                  {CARD_QUIZ_DATA_E4.chunks.map((chk, i) => (
+                                    <li key={i}><span className="font-bold text-blue-600">덩어리 {i+1}:</span> {chk.translation}</li>
+                                  ))}
+                                </ul>
+                              </div>
+
+                              <div className="border-2 border-dashed border-slate-200 rounded-2xl p-4 min-h-[110px] bg-white flex flex-col justify-center">
+                                {assembledCards.length > 0 ? (
+                                  <div className="space-y-2">
+                                    {assembledCards.map((c, i) => (
+                                      <div key={c.id} onClick={() => handleSelectCard(c, true)} className="bg-blue-50 hover:bg-rose-50 border border-blue-100 p-2.5 rounded-xl text-xs cursor-pointer flex justify-between">
+                                        <span><strong className="text-blue-700">STEP {i+1}:</strong> {c.text}</span>
+                                        <span className="text-slate-400">✕</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-center text-xs text-slate-400">아래 카드를 터치해 건강 영향 문장을 조립하세요.</p>
+                                )}
+                              </div>
+
+                              <div className="space-y-2">
+                                <p className="text-xs font-bold text-slate-500">대기 카드</p>
+                                <div className="flex flex-col gap-2">
+                                  {shuffledCards.map(c => (
+                                    <button key={c.id} onClick={() => handleSelectCard(c, false)} className="bg-white border p-3 rounded-xl text-left text-xs font-semibold hover:border-blue-300">
+                                      {c.text} <span className="text-slate-400 block text-[10px] font-normal">({c.translation})</span>
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="mt-8 space-y-3">
+                              <button onClick={handleCheckQuizResult} className="w-full bg-[#2563EB] hover:bg-blue-700 text-white font-extrabold py-4 px-6 rounded-2xl text-sm">
+                                CHECK RESULT 🎯
+                              </button>
+                              {isSubmittedE.erole4 && (
+                                <a href="https://script.google.com/macros/s/AKfycbyPucAV5jSuZNKYa2tWcnniaZKBWhoGca4HCAogMrnFORcd-Dt9LaFa26k6FrT9x09HtQ/exec" target="_blank" rel="noreferrer" className="w-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white font-bold py-4 px-6 rounded-2xl text-sm block text-center animate-pulse">
+                                  📝 Learning Reflective Journal 성찰 성장 기록장 작성하기
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ----------------- STAGE E2 (Elaborated Expression) RENDER ----------------- */}
+                {activeSidebarTab === 'E2' && (
+                  <div className="space-y-8 animate-fadeIn">
+                    <div className="bg-slate-900 text-white rounded-3xl p-8 border border-slate-800 shadow-xl relative overflow-hidden">
+                      <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 rounded-full blur-3xl" />
+                      <div className="relative z-10 space-y-6">
+                        <div>
+                          <span className="bg-blue-500/20 text-blue-300 border border-blue-800 text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-widest">
+                            ELABORATED EXPRESSION
+                          </span>
+                          <h4 className="text-2xl font-black mt-2">🗣️ E: Elaborated Expression (상세한 표현)</h4>
+                          <p className="text-slate-400 text-sm mt-1">우리 조가 세운 가설과 실증 데이터를 바탕으로 생각을 상세하게 조립하고 표현하세요.</p>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                          <a href="https://www.snorkl.app" target="_blank" rel="noopener noreferrer" className="bg-slate-800/80 hover:bg-slate-800 border border-slate-700 p-5 rounded-2xl flex items-start gap-4 transition-all hover:scale-[1.01]">
+                            <div className="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-400 flex items-center justify-center text-2xl shrink-0">🎙️</div>
+                            <div>
+                              <h5 className="font-extrabold text-sm text-white">🚀 Snorkl (스노클) 바로가기</h5>
+                              <p className="text-xs text-slate-400 mt-1">세운 가설과 수립한 데이터 증거를 목소리로 설명하고 AI 피드백을 받으세요.</p>
+                            </div>
+                          </a>
+                          <a href="https://padlet.com" target="_blank" rel="noopener noreferrer" className="bg-slate-800/80 hover:bg-slate-800 border border-slate-700 p-5 rounded-2xl flex items-start gap-4 transition-all hover:scale-[1.01]">
+                            <div className="w-12 h-12 rounded-xl bg-pink-500/10 text-pink-400 flex items-center justify-center text-2xl shrink-0">📌</div>
+                            <div>
+                              <h5 className="font-extrabold text-sm text-white">👥 Padlet (패들렛) 바로가기</h5>
+                              <p className="text-xs text-slate-400 mt-1">검증 완료된 데이터 분석 성찰 일지를 패들렛 보드에 올려 친구들과 실시간 소통하세요.</p>
+                            </div>
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* ----------------- STAGE P (Peer Feedback) RENDER ----------------- */}
+                {activeSidebarTab === 'P' && (
+                  <div className="space-y-8 animate-fadeIn">
+                    <div className="bg-slate-900 text-white rounded-3xl p-8 border border-slate-800 shadow-xl relative overflow-hidden">
+                      <div className="absolute top-0 right-0 w-32 h-32 bg-purple-500/10 rounded-full blur-3xl" />
+                      <div className="relative z-10 space-y-6">
+                        <div>
+                          <span className="bg-purple-500/20 text-purple-300 border border-purple-800 text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-widest">
+                            PEER FEEDBACK & REFLECTION
+                          </span>
+                          <h4 className="text-2xl font-black mt-2">🤝 P: Peer Feedback (동료 피드백)</h4>
+                          <p className="text-slate-400 text-sm mt-1">패들렛 보드에 기록된 다른 모둠의 발표 자료를 확인하고 피드백을 전하세요.</p>
+                        </div>
+                        <div className="max-w-md">
+                          <a href="https://padlet.com" target="_blank" rel="noopener noreferrer" className="bg-slate-800/80 hover:bg-slate-800 border border-slate-700 p-5 rounded-2xl flex items-start gap-4 transition-all hover:scale-[1.01]">
+                            <div className="w-12 h-12 rounded-xl bg-pink-500/10 text-pink-400 flex items-center justify-center text-2xl shrink-0">📌</div>
+                            <div>
+                              <h5 className="font-extrabold text-sm text-white">👥 Padlet 동료 피드백 보드 바로가기</h5>
+                              <p className="text-xs text-slate-400 mt-1">다른 모둠의 가설 검증 결과물에 응원과 피드백 댓글을 남겨주세요.</p>
+                            </div>
+                          </a>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const container = document.getElementById('root');
+    const root = createRoot(container);
+    root.render(<App />);
+  </script>
+</body>
+</html>
